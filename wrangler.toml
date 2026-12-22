@@ -1,0 +1,14 @@
+name = "liars-cafe-server"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+
+[vars]
+PAGE = "https://buoyas4-sudo.itch.io/liars-cafe"
+
+[[durable_objects.bindings]]
+name = "CAFE"
+class_name = "Cafe"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Cafe"]

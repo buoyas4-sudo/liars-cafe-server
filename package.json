@@ -2,10 +2,7 @@
   "name": "liars-cafe-server",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=18"
-  },
   "scripts": {
-    "start": "node server.mjs --page https://buoyas4-sudo.itch.io/liars-cafe"
+    "deploy": "wrangler deploy"
   }
 }
