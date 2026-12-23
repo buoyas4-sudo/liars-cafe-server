@@ -25,17 +25,18 @@
 })(globalThis.RB = globalThis.RB || {});
 
 ;
-// Card identities. 24 unique ids: 0-5 Mint, 6-11 Teapot, 12-17 Crescent, 18-23 Wild.
+// Card identities. 20 unique ids: 0-5 Tea Ace, 6-11 Tea King, 12-17 Tea Queen, 18-19 Tea Joker (matches everything).
 (function (RB) {
   'use strict';
+  const PER_SYMBOL = 6, JOKERS = 2, DECK_SIZE = PER_SYMBOL * 3 + JOKERS;
   const Cards = {
-    MINT: 0, TEAPOT: 1, CRESCENT: 2, WILD: 3,
-    SYMBOLS: ['mint', 'teapot', 'crescent', 'wild'],
-    PER_SYMBOL: 6,
-    DECK_SIZE: 24,
-    symbolOf(id) { return Math.floor(id / 6); },
-    matches(id, target) { const s = Math.floor(id / 6); return s === target || s === 3; },
-    fullDeck() { const d = []; for (let i = 0; i < 24; i++) d.push(i); return d; },
+    ACE: 0, KING: 1, QUEEN: 2, JOKER: 3,
+    SYMBOLS: ['ace', 'king', 'queen', 'joker'],
+    PER_SYMBOL, JOKERS, DECK_SIZE,
+    TRUE_CARDS: PER_SYMBOL + JOKERS, // cards that match any one target
+    symbolOf(id) { return Math.floor(id / PER_SYMBOL); },
+    matches(id, target) { const s = Math.floor(id / PER_SYMBOL); return s === target || s === 3; },
+    fullDeck() { const d = []; for (let i = 0; i < DECK_SIZE; i++) d.push(i); return d; },
   };
   RB.Cards = Cards;
 })(globalThis.RB = globalThis.RB || {});
@@ -122,7 +123,7 @@
     }
     st.aside = deck.slice(k);
     for (const h of st.hands) h.sort((a, b) => a - b);
-    st.target = st.rng.int(3); // non-Wild target
+    st.target = st.rng.int(3); // never the Joker
     st.round++;
     st.phase = Phase.PLAY;
     st.current = opener;
@@ -326,7 +327,7 @@
       cursed: st.cursed.slice(),
       active: st.active.slice(),
       pileCount: st.pile.length,
-      lastPlay: st.lastPlay ? { seat: st.lastPlay.seat, count: st.lastPlay.cards.length } : null,
+      lastPlay: st.lastPlay ? Object.assign({ seat: st.lastPlay.seat, count: st.lastPlay.cards.length }, st.lastPlay.look ? { look: st.lastPlay.look } : {}) : null,
       teaSeat: st.teaSeat,
       winner: st.winner,
       eliminatedOrder: st.eliminatedOrder.slice(),
@@ -366,14 +367,15 @@
   // bluff: lies although an honest play exists. play: how many good cards at once. bad: most cards in a pure lie.
   // fear: how much toxic odds calm them down. read: weight on what this player did before.
   // tell / fake: chance to look nervous when lying / when honest.
+  // mood: how much a face another player makes adds to the doubt. Some believe it, some see an act.
   const TRAITS = {
     cautious: { thr: 0.62, sneak: 0.05, play: 'few', bad: 1, fear: 1, tell: 0.35, fake: 0.12 },
     daring: { thr: 0.45, sneak: 0.35, play: 'most', bad: 2, fear: 1, tell: 0.35, fake: 0.12 },
     unpredictable: { thr: 0.3, jitter: 0.4, sneak: 0.25, play: 'any', bad: 3, fear: 1, tell: 0.35, fake: 0.12 },
-    omar: { thr: 0.5, jitter: 0.06, sneak: 0.25, bluff: 0.05, play: 'most', bad: 2, fear: 0, tell: 0.32, fake: 0.14 }, // big plays, no fear
-    ahmed: { thr: 0.44, jitter: 0.12, sneak: 0.2, bluff: 0.06, play: 'any', bad: 2, fear: 0.4, tell: 0.4, fake: 0.3 }, // calls everyone a liar, and acts
-    zoubir: { thr: 0.52, jitter: 0.1, sneak: 0.42, bluff: 0.25, play: 'any', bad: 2, fear: 1, tell: 0.55, fake: 0.08 }, // lies a lot and sweats
-    aya: { thr: 0.52, sneak: 0.03, play: 'few', bad: 2, fear: 1, read: 0.5, tell: 0.12, fake: 0.08 }, // honest, remembers, hard to read
+    omar: { thr: 0.5, jitter: 0.06, sneak: 0.25, bluff: 0.05, play: 'most', bad: 2, fear: 0, tell: 0.32, fake: 0.14, mood: { nervous: 0.08, laugh: 0.14 } }, // big plays, no fear
+    ahmed: { thr: 0.44, jitter: 0.12, sneak: 0.2, bluff: 0.06, play: 'any', bad: 2, fear: 0.4, tell: 0.4, fake: 0.3, mood: { nervous: 0.16, laugh: 0.05 } }, // calls everyone a liar, and acts
+    zoubir: { thr: 0.52, jitter: 0.1, sneak: 0.42, bluff: 0.25, play: 'any', bad: 2, fear: 1, tell: 0.55, fake: 0.08, mood: { nervous: 0.05, laugh: -0.12 } }, // lies a lot and sweats
+    aya: { thr: 0.52, sneak: 0.03, play: 'few', bad: 2, fear: 1, read: 0.5, tell: 0.12, fake: 0.08, mood: { nervous: -0.08, laugh: 0.04 } }, // honest, remembers, hard to read
   };
 
   function comb(n, k) {
@@ -398,7 +400,7 @@
     if (!lp) return 0;
     const k = lp.count;
     const myGood = v.hand.filter(c => Cards.matches(c, v.target)).length;
-    const unknownGood = 12 - myGood;
+    const unknownGood = Cards.TRUE_CARDS - myGood;
     const unknownTotal = Cards.DECK_SIZE - v.hand.length;
     if (unknownGood < k) return 1;
     const heldBefore = v.counts[lp.seat] + k;
@@ -423,13 +425,13 @@
     const hand = v.hand.slice();
     const good = hand.filter(c => Cards.matches(c, v.target));
     const bad = hand.filter(c => !Cards.matches(c, v.target));
-    // Keep wilds for later: play natural matches first.
+    // Keep jokers for later: play natural matches first.
     good.sort((a, b) => (Cards.symbolOf(a) === 3) - (Cards.symbolOf(b) === 3));
     rng.shuffle(bad);
     const maxPlay = v.config.maxPlay;
 
     if (!v.opening && v.lastPlay) {
-      const p = lieProbability(v, T.read);
+      const p = lieProbability(v, T.read) + (T.mood && T.mood[v.lastPlay.look] || 0);
       let thr = T.thr + (T.jitter ? rng.next() * T.jitter : 0);
       if (good.length === 0) thr -= 0.12;
       // Fear of the tea: worse personal odds make bots less eager to risk a challenge.
@@ -553,16 +555,19 @@
       const a = msg.action;
       const action = { type: a.type, seat };
       if (a.type === 'play') action.cards = a.cards;
+      const face = a.type === 'play' && (a.face === 'nervous' || a.face === 'laugh') ? a.face : ''; // chosen by the player, never checked against the cards
       if (a.type === 'tea') action.choice = a.choice;
       const err = Rules.validate(st, action);
       if (err) return reject(err);
-      this.applyAction(action);
+      this.applyAction(action, face, true);
       return '';
     }
 
-    applyAction(action, nervous) {
+    // look: 'nervous' or 'laugh', a public sign and never proof. Bots react to the faces people make.
+    applyAction(action, look, human) {
       const events = Rules.apply(this.state, action);
-      if (nervous) for (const e of events) if (e.type === 'play') e.nervous = true; // a public hint, never proof
+      if (look) for (const e of events) if (e.type === 'play') { if (look === 'laugh') e.face = 'laugh'; else e.nervous = true; }
+      if (look && human && this.state.lastPlay) this.state.lastPlay.look = look;
       this.afterEvents(events);
     }
 
@@ -570,7 +575,7 @@
       const st = this.state;
       const now = this.now();
       const slow = events.some(e => e.type === 'reveal' || e.type === 'round_start' || e.type === 'tea_result');
-      const pad = !slow ? events.some(e => e.nervous) ? this.padMs * 0.6 : 0 : events.some(e => e.type === 'tea_result') ? this.padMs * 2 : events.some(e => e.type === 'reveal') ? this.padMs * 1.4 : this.padMs; // the tea scene is long
+      const pad = !slow ? events.some(e => e.nervous || e.face) ? this.padMs * 0.6 : 0 : events.some(e => e.type === 'tea_result') ? this.padMs * 2 : events.some(e => e.type === 'reveal') ? this.padMs * 1.4 : this.padMs; // the tea scene is long
       if (st.phase === 'play') this.deadline = now + st.config.turnSeconds * 1000 + pad;
       else if (st.phase === 'tea') this.deadline = now + st.config.teaSeconds * 1000 + pad;
       else this.deadline = 0;
@@ -670,7 +675,7 @@
         const d = Bot.decide(v, s.style, this.botRng);
         if (d) {
           d.seat = actor;
-          if (!Rules.validate(st, d)) this.applyAction(d, d.type === 'play' && Bot.looksNervous(s.style, d.cards.some(c => !RB.Cards.matches(c, st.target)), this.botRng));
+          if (!Rules.validate(st, d)) this.applyAction(d, d.type === 'play' && Bot.looksNervous(s.style, d.cards.some(c => !RB.Cards.matches(c, st.target)), this.botRng) ? 'nervous' : '');
           else this.applyAction(Rules.timeoutAction(st));
         }
       }

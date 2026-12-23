@@ -1,12 +1,14 @@
-// The rooms on Cloudflare Workers, for players on itch.io. One Durable Object is the whole café, so
+// The rooms on Cloudflare Workers, for players on itch.io (rooms only) and in Discord (with the
+// game files beside it, which Cloudflare serves by itself). One Durable Object is the whole café, so
 // everybody meets in the same memory. tools/online.mjs packs this file with the rules (core.mjs).
 import './core.mjs';
 import { createRooms } from './rooms.mjs';
+import { discordName } from './discord.mjs';
 
 const MAX_MESSAGE = 32 * 1024;
 const randomInt = (n) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const json = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 class Line {
   constructor(ws) {
@@ -66,7 +68,17 @@ function signpost(url, page) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname === '/ws' || url.pathname === '/health') return env.CAFE.get(env.CAFE.idFromName('cafe'), { locationHint: 'weur' }).fetch(req);
+    const cafe = () => env.CAFE.get(env.CAFE.idFromName('cafe'), { locationHint: 'weur' }).fetch(req);
+    const id = env.DISCORD_CLIENT_ID || '', secret = env.DISCORD_CLIENT_SECRET || '';
+    if (url.pathname === '/ws') return cafe();
+    if (url.pathname === '/health') return json({ ...await (await cafe()).json(), discord: id, names: !!id });
+    if (url.pathname === '/discord/name' && req.method === 'POST') {
+      const text = await req.text();
+      if (text.length > 4096) return json({}, 413);
+      const r = await discordName({ id, secret, api: env.DISCORD_API }, text, globalThis.RB.cleanText);
+      if (r.why) console.log(r.why);
+      return json(r.body, r.status);
+    }
     if (url.pathname === '/') return signpost(url, env.PAGE);
     return new Response('not found', { status: 404 });
   },
