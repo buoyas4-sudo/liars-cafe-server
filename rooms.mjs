@@ -70,7 +70,7 @@ export function createRooms({ RB, randomInt, newToken, fast = false, reserve = 4
   }
 
   function startMatch(room) {
-    const seats = room.lobby.buildSeats(new RB.Rng(randomInt(2 ** 31)));
+    const seats = RB.mixSeats(room.lobby.buildSeats(), new RB.Rng(randomInt(2 ** 31)), room.ring);
     const session = new RB.Session({ send: sendTo, botDelay: fast ? [0, 0] : [1200, 2400], padMs: fast ? 0 : 3800 });
     session.setup(seats, { turnSeconds: fast ? 3 : room.lobby.settings.turnSeconds, teaSeconds: fast ? 2 : 15, reconnectSeconds: reserve }, randomInt(2 ** 31));
     room.session = session;
@@ -213,6 +213,7 @@ export function createRooms({ RB, randomInt, newToken, fast = false, reserve = 4
         if (c.peer !== L.owner) return reply('not_owner');
         if (room.session && room.session.state.phase !== 'over') return reply('in_match');
         const watching = room.session ? [...room.session.spectators] : [];
+        if (room.session) room.ring = RB.seatRing(room.session.seats);
         room.session = null; L.inMatch = false;
         for (const mem of L.members.values()) mem.ready = false;
         // drop members whose connection is gone

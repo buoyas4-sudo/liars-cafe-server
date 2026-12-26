@@ -472,6 +472,17 @@
   'use strict';
   const Rules = RB.Rules, PV = RB.PrivateView, Bot = RB.BotPolicy;
 
+  // Who sits next to whom, whichever chair the round is read from.
+  function ring(seats) {
+    const ids = seats.map(s => s.character), i = ids.indexOf(ids.slice().sort()[0]);
+    return ids.slice(i).concat(ids.slice(0, i)).join();
+  }
+  // A new order round the table, never the one in before (a ring) while another is possible.
+  function mixSeats(seats, rng, before) {
+    do rng.shuffle(seats); while (seats.length > 2 && ring(seats) === before);
+    return seats;
+  }
+
   class Session {
     constructor(opts) {
       opts = opts || {};
@@ -522,6 +533,8 @@
 
     rematch() {
       for (const s of this.seats) if (s.human && s.takenOver && s.connected) { s.bot = false; s.takenOver = false; }
+      mixSeats(this.seats, this.botRng, ring(this.seats)); // new neighbours for every game
+      if (this.keepPlace) while (this.seatOfPeer(this.keepPlace) > 0) this.seats.push(this.seats.shift()); // the only person at the table keeps their view
       this.start();
     }
 
@@ -686,7 +699,7 @@
     }
   }
 
-  RB.Session = Session;
+  RB.Session = Session; RB.mixSeats = mixSeats; RB.seatRing = ring;
 })(globalThis.RB = globalThis.RB || {});
 
 ;
